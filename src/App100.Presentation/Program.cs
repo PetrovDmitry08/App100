@@ -1,4 +1,5 @@
-using Microsoft.AspNetCore.Diagnostics;
+using App100.Application;
+using App100.Application.Dtos;
 using Microsoft.AspNetCore.Http.HttpResults;
 using System.Collections.Concurrent;
 
@@ -6,53 +7,38 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddProblemDetails(options =>
 {
-    options.CustomizeProblemDetails = context =>
-    {
-        // Аналог проверки IncludeExceptionDetails для Development
-        if (builder.Environment.IsDevelopment())
-        {
-            var exceptionFeature = context.HttpContext.Features.Get<IExceptionHandlerFeature>();
-            if (exceptionFeature?.Error is { } exception)
-            {
-                context.ProblemDetails.Detail = exception.Message;
-                context.ProblemDetails.Extensions["stackTrace"] = exception.StackTrace;
-                context.ProblemDetails.Extensions["exceptionType"] = exception.GetType().Name;
-            }
-        }
-    };
+    /*options.IncludeExceptionDetails = (ctx, ex) =>
+        ctx.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment();*/
 });
 
-builder.Services.AddSingleton<ConcurrentDictionary<Guid, Quiz>>();
+builder.Services.AddSingleton<ConcurrentDictionary<Guid, App100.Domain.Quiz>>();
+builder.Services.AddScoped<IQuizManagementService, QuizManagementService>();
 
 var app = builder.Build();
 
-app.UseStatusCodePages();
 app.UseExceptionHandler();
+app.UseStatusCodePages();
 
 var quizGroup = app.MapGroup("/api/quizzes");
 
-quizGroup.MapGet("/", (ConcurrentDictionary<Guid, Quiz> store) =>
-    TypedResults.Ok(store.Values.ToList()));
+quizGroup.MapGet("/", async (IQuizManagementService svc) =>
+    TypedResults.Ok(await svc.GetAllAsync()));
 
-quizGroup.MapGet("/{id:guid}", Results<Ok<Quiz>, NotFound> (Guid id, ConcurrentDictionary<Guid, Quiz> store) =>
-    store.TryGetValue(id, out var quiz)
-        ? TypedResults.Ok(quiz)
-        : TypedResults.NotFound());
-
-quizGroup.MapPost("/", (CreateQuizRequest request, ConcurrentDictionary<Guid, Quiz> store) =>
+quizGroup.MapGet("/{id:guid}", async Task<Results<Ok<QuizDto>, NotFound>> (Guid id, IQuizManagementService svc) =>
 {
-    var quiz = new Quiz(Guid.NewGuid(), request.Title);
-    store[quiz.Id] = quiz;
+    var quiz = await svc.GetByIdAsync(id);
+    return quiz is null ? TypedResults.NotFound() : TypedResults.Ok(quiz);
+});
+
+quizGroup.MapPost("/", async (CreateQuizRequest request, IQuizManagementService svc) =>
+{
+    var quiz = await svc.CreateAsync(request.Title);
     return TypedResults.Created($"/api/quizzes/{quiz.Id}", quiz);
 });
 
-quizGroup.MapDelete("/{id:guid}", Results<NoContent, NotFound> (Guid id, ConcurrentDictionary<Guid, Quiz> store) =>
-    store.TryRemove(id, out _)
-        ? TypedResults.NoContent()
-        : TypedResults.NotFound());
+quizGroup.MapDelete("/{id:guid}", async Task<Results<NoContent, NotFound>> (Guid id, IQuizManagementService svc) =>
+    await svc.DeleteAsync(id) ? TypedResults.NoContent() : TypedResults.NotFound());
 
 app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }));
-app.Run();
 
-public record Quiz(Guid Id, string Title);
-public record CreateQuizRequest(string Title);
+app.Run();
