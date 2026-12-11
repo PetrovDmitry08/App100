@@ -1,6 +1,7 @@
-﻿using System.Collections.Concurrent;
+﻿using App100.Application.Commands;
 using App100.Application.Dtos;
 using App100.Domain;
+using System.Collections.Concurrent;
 
 namespace App100.Application;
 
@@ -35,4 +36,15 @@ public class QuizManagementService : IQuizManagementService
 
     public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default) =>
         Task.FromResult(_store.TryRemove(id, out _));
+
+    public Task<QuizDto?> UpdateAsync(UpdateQuizCommand command, CancellationToken ct = default)
+    {
+        if (!_store.TryGetValue(command.Id, out var existing))
+            return Task.FromResult<QuizDto?>(null);
+
+        // Quiz неизменяем (Id и Title только для чтения), поэтому создаём новый
+        var updated = new Quiz(existing.Id, command.Title);
+        _store[updated.Id] = updated;
+        return Task.FromResult<QuizDto?>(new QuizDto(updated.Id, updated.Title));
+    }
 }

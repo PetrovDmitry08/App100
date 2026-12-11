@@ -1,5 +1,7 @@
 using App100.Application;
+using App100.Application.Commands;
 using App100.Application.Dtos;
+using App100.Presentation.Contracts;
 using Microsoft.AspNetCore.Http.HttpResults;
 using System.Collections.Concurrent;
 
@@ -38,6 +40,14 @@ quizGroup.MapPost("/", async (CreateQuizRequest request, IQuizManagementService 
 
 quizGroup.MapDelete("/{id:guid}", async Task<Results<NoContent, NotFound>> (Guid id, IQuizManagementService svc) =>
     await svc.DeleteAsync(id) ? TypedResults.NoContent() : TypedResults.NotFound());
+
+quizGroup.MapPut("/{id:guid}", async Task<Results<Ok<QuizDto>, NotFound>> (
+    Guid id, UpdateQuizRequest request, IQuizManagementService svc) =>
+{
+    var command = new UpdateQuizCommand(id, request.Title);
+    var result = await svc.UpdateAsync(command);
+    return result is null ? TypedResults.NotFound() : TypedResults.Ok(result);
+});
 
 app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }));
 
